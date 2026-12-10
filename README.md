@@ -30,6 +30,10 @@
 # 产物：app/build/outputs/apk/debug/app-debug.apk
 ```
 
+## 更新日志
+
+变更记录见 [CHANGELOG.md](CHANGELOG.md)。该日志的“未发布”部分汇总 1.0.4 之后的源码变更；源码当前为 1.0.5（`versionCode 105`、tag `v1.0.5`），本 fork 尚无 GitHub Release。应用内更新目前仍读取原作者仓库 `Alittlejelly/BatteryData` 的 Releases。
+
 ## 应用内更新
 
 「关于 → 检查更新」读取
