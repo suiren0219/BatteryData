@@ -83,31 +83,17 @@ class AppPowerUsageReader(context: Context) {
             manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end)
         }.getOrNull().orEmpty()
 
-            // 按包名聚合（同一 App 可能有多条记录），只留前台时长 > 0 的
-            val byPackage = linkedMapOf<String, Long>()
-            stats.forEach { s ->
-                if (s.totalTimeInForeground <= 0L) return@forEach
-                byPackage[s.packageName] = (byPackage[s.packageName] ?: 0L) + s.totalTimeInForeground
-            }
-            if (byPackage.isEmpty()) return@withContext emptyList()
-
-            val total = byPackage.values.sum().coerceAtLeast(1L)
-            val pm = appContext.packageManager
-
-            byPackage.entries
-                .sortedByDescending { it.value }
-                // 系统框架 / 桌面这类不算"应用耗电"，和 MIUI 那张图的口径一致
-                .filterNot { (pkg, _) -> pkg == "android" || isLauncher(pm, pkg) }
-                .take(limit)
-                .map { (pkg, ms) ->
-                    AppPowerUsage(
-                        packageName = pkg,
-                        label = appLabel(pm, pkg),
-                        foregroundMs = ms,
-                        percent = ms.toFloat() / total,
-                    )
-                }
+        // 按包名聚合，同一 App 可能有多条记录。
+        val byPackage = linkedMapOf<String, Long>()
+        stats.forEach { s ->
+            val ms = s.totalTimeInForeground
+            if (ms > 0L) byPackage[s.packageName] = (byPackage[s.packageName] ?: 0L) + ms
         }
+        if (byPackage.isEmpty()) return@withContext emptyList()
+
+        val pm = appContext.packageManager
+        rankAppUsage(byPackage, limit, { launcherPackageName(pm) }) { appLabel(pm, it) }
+    }
 
     private fun appLabel(pm: PackageManager, packageName: String): String = runCatching {
         val info = if (Build.VERSION.SDK_INT >= 33) {
@@ -119,7 +105,7 @@ class AppPowerUsageReader(context: Context) {
         pm.getApplicationLabel(info).toString()
     }.getOrDefault(packageName)
 
-    private fun isLauncher(pm: PackageManager, packageName: String): Boolean = runCatching {
+    private fun launcherPackageName(pm: PackageManager): String? {
         val intent = android.content.Intent(android.content.Intent.ACTION_MAIN)
             .addCategory(android.content.Intent.CATEGORY_HOME)
         val resolve = if (Build.VERSION.SDK_INT >= 33) {
@@ -131,10 +117,27 @@ class AppPowerUsageReader(context: Context) {
             @Suppress("DEPRECATION")
             pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
         }
-        resolve?.activityInfo?.packageName == packageName
-    }.getOrDefault(false)
+        return resolve?.activityInfo?.packageName
+    }
+}
 
-    companion object {
-        private const val TAG = "AppPowerUsage"
+internal inline fun rankAppUsage(
+    byPackage: Map<String, Long>,
+    limit: Int,
+    resolveHome: () -> String?,
+    label: (String) -> String,
+): List<AppPowerUsage> {
+    if (byPackage.isEmpty() || limit == 0) return emptyList()
+    require(limit >= 0) { "Requested element count $limit is less than zero." }
+    if (byPackage.size == 1 && "android" in byPackage) return emptyList()
+
+    // 排名排除系统框架和桌面，时长占比的分母仍包含两者。
+    val total = byPackage.values.sum().coerceAtLeast(1L)
+    val home = runCatching { resolveHome() }.getOrNull()
+    val ranked = byPackage.entries.filterNotTo(ArrayList()) { it.key == "android" || it.key == home }
+    ranked.sortByDescending { it.value }
+    return List(minOf(limit, ranked.size)) { index ->
+        val (pkg, ms) = ranked[index]
+        AppPowerUsage(pkg, label(pkg), ms, ms.toFloat() / total)
     }
 }
