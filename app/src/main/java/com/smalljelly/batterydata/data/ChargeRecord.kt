@@ -34,9 +34,9 @@ data class ChargeRecord(
     val powerSeries: List<Float> = emptyList(),
     val currentSeries: List<Float> = emptyList(),
     val voltageSeries: List<Float> = emptyList(),
-    /** 每个曲线点相对开始时间的偏移毫秒，与三条 series 等长（旧记录为空） */
+    /** 每个功率点相对开始时间的偏移毫秒，缺失或无法对齐时为空 */
     val seriesTimesMs: List<Long> = emptyList(),
-    /** 每个曲线点的温度℃，与 series 等长（旧记录为空） */
+    /** 与功率点对应的温度℃，单点缺测为 NaN，整列缺失时为空 */
     val temperatureSeries: List<Float> = emptyList(),
     /** 本次峰值功率（W），旧记录可从 powerSeries 回推 */
     val peakPowerW: Float? = null,
@@ -94,13 +94,16 @@ data class ChargeRecord(
     }
 }
 
-private fun List<Float>.toJsonArray(): JSONArray {
+internal fun List<Float>.toJsonArray(): JSONArray {
     val array = JSONArray()
-    forEach { array.put((it * 100).toInt() / 100.0) }
+    forEach { value ->
+        if (value.isFinite()) array.put((value * 100).toInt() / 100.0)
+        else array.put(JSONObject.NULL)
+    }
     return array
 }
 
-private fun JSONArray?.toFloatList(): List<Float> {
+internal fun JSONArray?.toFloatList(): List<Float> {
     if (this == null) return emptyList()
     return buildList {
         for (i in 0 until length()) {
