@@ -394,11 +394,8 @@ object ChargeRecorder {
 
         val power = sample.powerW?.let { abs(it) }?.takeIf { it > 0f }
         if (power != null) {
-            active.power.push(power)
+            active.curve.add(power, (now - active.startAt).coerceAtLeast(0L), sample.temperatureC)
             active.peakPower = maxOf(active.peakPower ?: 0f, power)
-            // 时间戳与温度必须与功率曲线等长，供分段报告按点索引对齐
-            active.timeOffsets.add((now - active.startAt).coerceAtLeast(0L))
-            active.temperatures.add(sample.temperatureC ?: Float.NaN)
             sample.currentMa?.let { active.current.push(abs(it)) }
             if (sample.voltageMv > 0) active.voltage.push(sample.voltageMv / 1000f)
 
@@ -475,11 +472,11 @@ object ChargeRecorder {
             energyWh = active.energyWh.takeIf { it > 0.01 }?.toFloat(),
             measuredCapacityMah = measured,
             healthPercent = health,
-            powerSeries = active.power.downsample(),
+            powerSeries = active.curve.power.downsample(),
             currentSeries = active.current.downsample(),
             voltageSeries = active.voltage.downsample(),
-            seriesTimesMs = active.timeOffsets.downsampleLong(),
-            temperatureSeries = active.temperatures.downsample(),
+            seriesTimesMs = active.curve.timeOffsets.downsample(),
+            temperatureSeries = active.curve.temperatures.downsample(),
             peakPowerW = active.peakPower,
             recordType = active.recordType,
             scenarioName = active.scenarioName,
@@ -621,11 +618,9 @@ object ChargeRecorder {
                 json.put("measureFrom", active.measureFromLevel)
                 active.measureCounterStart?.let { json.put("measureStart", it.toDouble()) }
                 json.put("measureAt", active.measureStartedAt)
-                json.put("power", active.power.toJsonArray())
+                active.curve.writeTo(json)
                 json.put("current", active.current.toJsonArray())
                 json.put("voltage", active.voltage.toJsonArray())
-                json.put("times", JSONArray().apply { active.timeOffsets.forEach { put(it) } })
-                json.put("temps", active.temperatures.toJsonArray())
                 active.peakPower?.let { json.put("peak", it.toDouble()) }
                 if (active.recordType != "charge") json.put("type", active.recordType)
                 active.scenarioName?.let { json.put("scenario", it) }
@@ -684,7 +679,7 @@ object ChargeRecorder {
                     active.counterStart
                 }
                 active.measureStartedAt = json.optLong("measureAt", active.startAt)
-                active.power.addAll(json.optJSONArray("power").toFloatList())
+                active.curve.restore(json)
                 active.current.addAll(json.optJSONArray("current").toFloatList())
                 active.voltage.addAll(json.optJSONArray("voltage").toFloatList())
                 session = active
@@ -759,50 +754,72 @@ object ChargeRecorder {
         var lastVoltageV: Float? = null
         var idleTicks = 0
         var fullTicks = 0
-        val power = mutableListOf<Float>()
+        val curve = ChargeCurve()
         val current = mutableListOf<Float>()
         val voltage = mutableListOf<Float>()
-        /** 与 power 等长：每个点的相对时间偏移 */
-        val timeOffsets = mutableListOf<Long>()
-        /** 与 power 等长：每个点的温度 */
-        val temperatures = mutableListOf<Float>()
     }
 }
 
-/** 曲线入库前抽稀：超过上限就隔点抽一半，保证细节还在、体积可控 */
-private fun List<Float>.downsample(): List<Float> {
-    if (size <= 120) return this
-    val step = size.toFloat() / 120
-    return List(120) { index -> this[(index * step).toInt().coerceAtMost(lastIndex)] }
+/** 功率、相对时间和温度按相同下标保留。旧会话缺整列时不把新点误拼到曲线开头。 */
+internal class ChargeCurve {
+    val power = mutableListOf<Float>()
+    val timeOffsets = mutableListOf<Long>()
+    val temperatures = mutableListOf<Float>()
+
+    fun add(watts: Float, elapsedMs: Long, temperature: Float?) {
+        if (timeOffsets.size == power.size) timeOffsets.push(elapsedMs)
+        if (temperatures.size == power.size) temperatures.push(temperature ?: Float.NaN)
+        power.push(watts)
+    }
+
+    fun writeTo(json: JSONObject) {
+        json.put("curveVersion", 1)
+        json.put("power", power.toJsonArray())
+        json.put("times", JSONArray().apply { timeOffsets.forEach { put(it) } })
+        json.put("temps", temperatures.toJsonArray())
+    }
+
+    fun restore(json: JSONObject) {
+        power.clear()
+        timeOffsets.clear()
+        temperatures.clear()
+        val saved = json.optJSONArray("power") ?: return
+        for (i in 0 until saved.length()) power.push(saved.optDouble(i).toFloat())
+        // 旧版中断后只保留续录的时间和温度，恰好与抽稀后的功率等长也不能证明对齐。
+        val expected = when (json.optInt("curveVersion", 0)) {
+            0 -> json.optInt("powerCount", -1) // 仅完整原始列能重放旧版功率抽稀。
+            1 -> saved.length()
+            else -> return
+        }
+        fun aligned(key: String): JSONArray? = json.optJSONArray(key)?.takeIf { it.length() == expected }
+        aligned("times")?.let { times ->
+            for (i in 0 until times.length()) {
+                val ms = times.optLong(i, -1L)
+                if (ms < 0) {
+                    timeOffsets.clear()
+                    break
+                }
+                timeOffsets.push(ms)
+            }
+        }
+        aligned("temps")?.let { temps ->
+            for (i in 0 until temps.length()) temperatures.push(temps.optDouble(i).toFloat())
+        }
+        if (timeOffsets.size != power.size) timeOffsets.clear()
+        if (temperatures.size != power.size) temperatures.clear()
+    }
 }
 
-/** 时间戳列与功率列用同样的抽稀比例，保证等长对齐 */
-private fun List<Long>.downsampleLong(): List<Long> {
+/** 报告用末点计算时长和温升，入库时保留首尾。 */
+internal fun <T> List<T>.downsample(): List<T> {
     if (size <= 120) return this
-    val step = size.toFloat() / 120
-    return List(120) { index -> this[(index * step).toInt().coerceAtMost(lastIndex)] }
+    return List(120) { index -> this[index * lastIndex / 119] }
 }
 
-/** 记录过程中的原始点也不能无限长：超上限就整体抽稀一半 */
-private fun MutableList<Float>.push(value: Float) {
+/** 超过 720 点时保留偶数下标，原地压紧后一次删除尾段。 */
+private fun <T> MutableList<T>.push(value: T) {
     add(value)
     if (size <= 720) return
-    var i = 1
-    while (i < size) {
-        removeAt(i)
-        i++
-    }
-}
-
-private fun List<Float>.toJsonArray(): JSONArray {
-    val array = JSONArray()
-    forEach { array.put((it * 100).toInt() / 100.0) }
-    return array
-}
-
-private fun JSONArray?.toFloatList(): List<Float> {
-    if (this == null) return emptyList()
-    return buildList {
-        for (i in 0 until length()) add(optDouble(i).toFloat())
-    }
+    for (i in 2 until size step 2) this[i / 2] = this[i]
+    subList((size + 1) / 2, size).clear()
 }
