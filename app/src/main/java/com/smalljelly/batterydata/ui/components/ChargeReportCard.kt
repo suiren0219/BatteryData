@@ -25,6 +25,7 @@ import kotlin.math.roundToInt
 fun ChargeReportCard(
     report: ChargeReport,
     modifier: Modifier = Modifier,
+    title: String = "充电报告",
 ) {
     val colors = NexioTheme.colorScheme
     Card(
@@ -33,7 +34,7 @@ fun ChargeReportCard(
         insideMargin = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
     ) {
         NexioText(
-            text = "充电报告",
+            text = title,
             style = NexioTheme.textStyles.title3,
             color = colors.onSurfaceContainer,
         )

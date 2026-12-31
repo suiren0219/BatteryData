@@ -217,7 +217,10 @@ fun ChargeDetailScreen(
             ) {
                 SummaryCard(record)
                 Spacer(Modifier.height(12.dp))
-                ChargeReportCard(report = remember(record) { ChargeReportAnalyzer.analyze(record) })
+                ChargeReportCard(
+                    report = remember(record) { ChargeReportAnalyzer.analyze(record) },
+                    title = "${kind}报告",
+                )
                 Spacer(Modifier.height(12.dp))
                 CurveCard(
                     record = record,
