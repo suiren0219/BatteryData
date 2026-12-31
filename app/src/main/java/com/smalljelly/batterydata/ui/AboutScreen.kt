@@ -7,7 +7,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -151,7 +150,7 @@ fun AboutScreen(
                     .layerBackdrop(backdrop)
                     .background(colors.background),
             ) {
-                BoxWithConstraints(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         // 两端弹簧回弹（关掉 foundation 自带的 overscrollEffect，避免两套回弹互抢）

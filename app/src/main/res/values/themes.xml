@@ -13,14 +13,5 @@
     -->
     <style name="Theme.MyApplication" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/window_background</item>
-        <!-- 以下三项只在 Android 12+ 生效，低版本自动忽略 -->
-        <item name="android:windowSplashScreenBackground">@color/window_background</item>
-        <!--
-          开屏不要图标：这个属性的默认值是应用图标（而且不会被套上自适应遮罩，
-          直接就是一块直角方块），显式给一个透明色把它顶掉，
-          启动画面就只剩一块和首帧同色的底。
-        -->
-        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
-        <item name="android:windowSplashScreenIconBackgroundColor">@color/window_background</item>
     </style>
 </resources>
