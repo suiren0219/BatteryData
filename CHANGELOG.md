@@ -2,6 +2,12 @@
 
 ## 未发布
 
+### Android 版本兼容修复
+
+- 将 Android 12 的启动画面属性限定到 `v31` 资源，保留浅色、深色主题的原有背景与透明启动图标。
+- 读取屏幕圆角和创建 expedited Job 前检查 Android 版本，Android 8～11 使用现有回退路径。
+- 蓝牙设备名称缺少权限时继续返回空值；关于页移除未使用的布局约束。
+
 以下内容记录自 1.0.4 之后的源码变更。当前源码版本为 `1.0.5`（`versionCode 105`，tag `v1.0.5`）；该 tag 不代表本 fork 已发布 GitHub Release，本 fork 目前没有 GitHub Release。
 
 ### 放电记录（新增）

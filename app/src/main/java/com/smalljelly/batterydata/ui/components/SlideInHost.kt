@@ -1,6 +1,7 @@
 package com.smalljelly.batterydata.ui.components
 
 import android.content.Context
+import android.os.Build
 import android.view.RoundedCorner
 import android.view.WindowManager
 import androidx.compose.animation.EnterTransition
@@ -180,6 +181,7 @@ internal fun rememberScreenCornerRadius(): Dp {
     val context = LocalContext.current
     val density = LocalDensity.current
     return remember(context, density) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@remember 0.dp
         runCatching {
             val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
             val insets = wm?.currentWindowMetrics?.windowInsets

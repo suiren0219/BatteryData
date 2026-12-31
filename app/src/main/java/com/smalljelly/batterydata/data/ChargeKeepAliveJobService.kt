@@ -104,7 +104,7 @@ class ChargeKeepAliveJobService : JobService() {
                 ComponentName(context, ChargeKeepAliveJobService::class.java),
             )
                 .setPersisted(true)
-            if (expedited) {
+            if (expedited && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 // expedited 只允许 network / storage-not-low 约束，不能加 requiresCharging
                 builder.setExpedited(true)
             } else {

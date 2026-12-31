@@ -475,9 +475,14 @@ class BluetoothBatteryScanner(context: Context) {
             }
         } ?: "探测超时（${PROBE_TIMEOUT_MS}ms）"
 
-    private fun safeName(device: BluetoothDevice): String? = runCatching { device.name }
-        .onFailure { if (it !is SecurityException) Log.w(TAG, "读设备名失败", it) }
-        .getOrNull()
+    private fun safeName(device: BluetoothDevice): String? = try {
+        device.name
+    } catch (_: SecurityException) {
+        null
+    } catch (error: Exception) {
+        Log.w(TAG, "读设备名失败", error)
+        null
+    }
 
     private companion object {
         const val TAG = "DeviceBattery"
